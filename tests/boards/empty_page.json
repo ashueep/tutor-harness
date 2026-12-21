@@ -1,0 +1,10 @@
+{
+  "expected_gap": "draw_gravity:missing",
+  "reading": {
+    "readable": true,
+    "objects": [],
+    "expressions": [],
+    "other_work_latex": [],
+    "summary": "Only the ramp and block are drawn."
+  }
+}

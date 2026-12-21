@@ -1,0 +1,32 @@
+{
+  "expected_gap": "friction_points_down_slope",
+  "reading": {
+    "readable": true,
+    "objects": [
+      {
+        "kind": "gravity",
+        "direction": "vertical_down",
+        "label": "mg",
+        "confidence": 0.95,
+        "note": ""
+      },
+      {
+        "kind": "normal",
+        "direction": "perpendicular_out",
+        "label": "N",
+        "confidence": 0.95,
+        "note": ""
+      },
+      {
+        "kind": "friction",
+        "direction": "down_slope",
+        "label": "f",
+        "confidence": 0.9,
+        "note": ""
+      }
+    ],
+    "expressions": [],
+    "other_work_latex": [],
+    "summary": "Friction drawn pointing down the ramp."
+  }
+}

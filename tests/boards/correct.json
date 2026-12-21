@@ -1,0 +1,69 @@
+{
+  "expected_gap": null,
+  "reading": {
+    "readable": true,
+    "objects": [
+      {
+        "kind": "gravity",
+        "direction": "vertical_down",
+        "label": "mg",
+        "confidence": 0.95,
+        "note": ""
+      },
+      {
+        "kind": "normal",
+        "direction": "perpendicular_out",
+        "label": "N",
+        "confidence": 0.95,
+        "note": ""
+      },
+      {
+        "kind": "friction",
+        "direction": "up_slope",
+        "label": "f",
+        "confidence": 0.9,
+        "note": ""
+      }
+    ],
+    "expressions": [
+      {
+        "id": "gravity_along_slope",
+        "latex": "mg\\sin\\theta",
+        "sympy": "m*g*sin(theta)",
+        "confidence": 0.9
+      },
+      {
+        "id": "gravity_perp_slope",
+        "latex": "mg\\cos\\theta",
+        "sympy": "m*g*cos(theta)",
+        "confidence": 0.9
+      },
+      {
+        "id": "normal_force",
+        "latex": "N = mg\\cos\\theta",
+        "sympy": "m*g*cos(theta)",
+        "confidence": 0.9
+      },
+      {
+        "id": "friction_magnitude",
+        "latex": "f=\\mu N",
+        "sympy": "mu*N",
+        "confidence": 0.9
+      },
+      {
+        "id": "net_force_along_slope",
+        "latex": "ma = mg\\sin\\theta - \\mu mg\\cos\\theta",
+        "sympy": "m*g*sin(theta) - mu*m*g*cos(theta)",
+        "confidence": 0.9
+      },
+      {
+        "id": "acceleration",
+        "latex": "a = g(\\sin\\theta-\\mu\\cos\\theta)",
+        "sympy": "g*(sin(theta)-mu*cos(theta))",
+        "confidence": 0.9
+      }
+    ],
+    "other_work_latex": [],
+    "summary": "Complete FBD and solution."
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "expected_gap": "sin_cos_swapped_along",
+  "reading": {
+    "readable": true,
+    "objects": [
+      {
+        "kind": "gravity",
+        "direction": "vertical_down",
+        "label": "mg",
+        "confidence": 0.95,
+        "note": ""
+      },
+      {
+        "kind": "normal",
+        "direction": "perpendicular_out",
+        "label": "N",
+        "confidence": 0.95,
+        "note": ""
+      },
+      {
+        "kind": "friction",
+        "direction": "up_slope",
+        "label": "f",
+        "confidence": 0.9,
+        "note": ""
+      }
+    ],
+    "expressions": [
+      {
+        "id": "gravity_along_slope",
+        "latex": "mg\\cos\\theta",
+        "sympy": "m*g*cos(theta)",
+        "confidence": 0.9
+      },
+      {
+        "id": "gravity_perp_slope",
+        "latex": "mg\\sin\\theta",
+        "sympy": "m*g*sin(theta)",
+        "confidence": 0.9
+      }
+    ],
+    "other_work_latex": [],
+    "summary": "Components swapped."
+  }
+}

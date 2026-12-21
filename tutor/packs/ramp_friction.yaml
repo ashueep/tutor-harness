@@ -1,0 +1,277 @@
+# Topic pack: block sliding down a rough ramp.
+#
+# A pack is the ONLY place subject knowledge lives. The engine reads it to know
+#   1. what to look for on the student's page (objects and expressions),
+#   2. the ordered solution steps and how to check each one,
+#   3. the common mistakes and what they look like,
+#   4. the hint text for each rung of the ladder.
+# The engine checks the student's work against this file; the model only reads
+# the page and phrases the hint. Swapping this file swaps the subject.
+
+id: ramp_friction_sliding
+subject: Classical mechanics
+title: Block sliding down a rough ramp
+problem: >
+  A block of mass m slides down a rough ramp inclined at angle θ to the
+  horizontal. The coefficient of kinetic friction between the block and the
+  ramp is μ. Draw a free body diagram of the block and find its acceleration.
+
+# Names the reader must use when it rewrites the student's maths as plain
+# expressions (sympy syntax). Anything the student calls F_f, F_k, f_k → f, etc.
+symbols:
+  m: mass of the block
+  g: acceleration due to gravity
+  theta: ramp angle θ
+  mu: coefficient of friction μ
+  N: normal force magnitude
+  f: friction force magnitude
+  a: acceleration of the block along the ramp
+
+# Known relations, used only to decide whether two correct-looking forms are
+# the same (μN and μmg cosθ are both fine for friction). Never shown to students.
+relations:
+  f: mu*N
+  N: m*g*cos(theta)
+
+# What the reader looks for on the page.
+observe:
+  objects:
+    what: force arrows drawn on the block
+    kinds:
+      gravity: weight, mg, W, F_g
+      normal: N, R, normal reaction
+      friction: f, F_f, f_k, μN, friction
+      applied: a push or pull from outside (not part of this problem)
+      tension: a rope or string force (not part of this problem)
+      other: anything else, such as a "force of motion" or "net force" arrow
+    directions:
+      vertical_down: straight down, toward the ground
+      vertical_up: straight up
+      down_slope: along the ramp surface, pointing down the ramp
+      up_slope: along the ramp surface, pointing up the ramp
+      perpendicular_out: perpendicular to the ramp surface, pointing away from it
+      perpendicular_in: perpendicular to the ramp surface, pointing into it
+      horizontal: horizontal, either way
+      unclear: cannot tell
+  expressions:
+    gravity_along_slope: the component of gravity along the ramp, as the student wrote it
+    gravity_perp_slope: the component of gravity perpendicular to the ramp
+    normal_force: what the student set the normal force N equal to
+    friction_magnitude: what the student set the friction force f equal to
+    net_force_along_slope: the right-hand side of the student's Newton's second law along the ramp (m a = ...)
+    acceleration: the student's final expression for a
+
+concepts:
+  weight: Gravity acts on every body, straight down, with magnitude mg.
+  normal_force: The surface pushes perpendicular to itself; on a ramp N balances only the perpendicular part of gravity.
+  friction_direction: Kinetic friction opposes the direction of sliding.
+  free_body_completeness: A free body diagram shows every real force and nothing that isn't a force.
+  resolving_on_incline: Resolve gravity along and perpendicular to the ramp; the angle between mg and the ramp's normal is θ.
+  friction_law: Kinetic friction has magnitude μN.
+  newtons_second_law: Along the ramp, the net force equals m a, with signs set by a chosen positive direction.
+
+# Ordered solution steps. The engine hints on the FIRST step that is missing
+# or wrong (the "clear first error" rule from the design doc).
+steps:
+  - id: draw_gravity
+    concept: weight
+    check: {object: gravity, direction: vertical_down}
+    hints:
+      - What forces act on the block? Start with the one that acts on everything with mass.
+      - Look at the block itself, before the ramp touches it. What pulls on it from the Earth?
+      - Every body near the Earth feels its weight. Which way does weight point?
+      - Draw an arrow from the block's centre, straight down, labelled mg. Check that it matches what you'd expect.
+    wrong_hints:
+      - Look at your gravity arrow. Which way does gravity always point, whatever the ramp is doing?
+      - Compare your weight arrow with a plumb line hanging next to the ramp.
+      - Gravity points straight down, toward the Earth, not along or into the ramp. Does your arrow do that?
+      - Redraw the weight arrow straight down from the block's centre.
+
+  - id: draw_normal
+    concept: normal_force
+    check: {object: normal, direction: perpendicular_out}
+    hints:
+      - The block is touching the ramp. What does a surface do to something resting on it?
+      - Look at the contact surface between the block and the ramp. Is there a force there you haven't drawn?
+      - There is a normal force from the ramp. Which way does a surface push?
+      - Draw an arrow from the contact surface, perpendicular to the ramp and pointing away from it, labelled N.
+    wrong_hints:
+      - Check your normal force arrow. Is it at right angles to the surface that's pushing?
+      - Picture the ramp as a floor that's been tilted. Which way does a tilted floor push?
+      - A normal force is always perpendicular to the contact surface, pointing out of it. Does your N arrow do that?
+      - Redraw N so it makes a right angle with the ramp and points away from it.
+
+  - id: draw_friction
+    concept: friction_direction
+    check: {object: friction, direction: up_slope}
+    hints:
+      - The ramp is rough. Have you drawn every force the ramp puts on the block?
+      - Look along the contact surface between the block and the ramp. Is anything acting along it?
+      - There is a friction force along the ramp. Which way does it point when the block slides down?
+      - Draw an arrow along the ramp surface, pointing up the ramp, labelled f.
+    wrong_hints:
+      - Look at your friction arrow. Which way is the block moving, and what does friction do to motion?
+      - Compare the direction of your friction arrow with the direction the block slides.
+      - Kinetic friction opposes sliding. If the block slides down, which way must friction point?
+      - Redraw f along the ramp, pointing up the slope, opposite to the sliding.
+
+  - id: only_real_forces
+    concept: free_body_completeness
+    check: {no_objects: [other, applied, tension]}
+    hints: []
+    wrong_hints:
+      - Look at each arrow on your diagram. What object is pushing or pulling to make each one?
+      - Check the arrow that doesn't have a partner object exerting it. What is exerting it on the block?
+      - A free body diagram shows only forces from other objects. Motion or "net force" is not a separate force.
+      - Remove the extra arrow, and check that the forces you're left with can explain the motion by themselves.
+
+  - id: resolve_gravity_along
+    concept: resolving_on_incline
+    check: {expression: gravity_along_slope, equals: ["m*g*sin(theta)"]}
+    hints:
+      - Your forces point in different directions. Which directions will you use as your axes?
+      - Look at your weight arrow. It's the only one not lined up with the ramp. What could you do with it?
+      - Resolve mg into a part along the ramp and a part perpendicular to it. Which part drives the block down?
+      - Draw the two components of mg, one along the ramp and one perpendicular, and mark the angle θ between mg and the perpendicular.
+    wrong_hints:
+      - Check your component of gravity along the ramp. What happens to it if the ramp were flat (θ = 0)?
+      - Look at where θ sits in your resolving triangle. Which side is opposite it?
+      - The angle between mg and the perpendicular to the ramp equals θ. Which trig function gives the side opposite θ?
+      - Test your expression at θ = 90°, a vertical wall. The whole weight should act along the surface.
+
+  - id: resolve_gravity_perp
+    concept: resolving_on_incline
+    check: {expression: gravity_perp_slope, equals: ["m*g*cos(theta)"]}
+    hints:
+      - You've found the part of gravity along the ramp. What about the part pressing into it?
+      - Look at your resolving triangle again. Which side haven't you written down yet?
+      - The perpendicular component of mg is the side adjacent to θ. Which trig function is that?
+      - Write the component of mg perpendicular to the ramp next to its arrow.
+    wrong_hints:
+      - Check your perpendicular component of gravity. What should it be on a flat floor (θ = 0)?
+      - Look at where θ sits in your resolving triangle. Which side is next to it?
+      - The perpendicular component is adjacent to θ. Which trig function goes with the adjacent side?
+      - Test your expression at θ = 0. The whole weight should press into a flat floor.
+
+  - id: normal_balance
+    concept: normal_force
+    check: {expression: normal_force, equals: ["m*g*cos(theta)"]}
+    hints:
+      - The block doesn't sink into or jump off the ramp. What does that tell you about forces perpendicular to it?
+      - Look at the forces perpendicular to the ramp only. Which ones are there?
+      - Perpendicular to the ramp, the forces balance. What does N balance against?
+      - Write the force balance perpendicular to the ramp, using only N and the perpendicular part of gravity.
+    wrong_hints:
+      - Check your value for N. Does it change as the ramp gets steeper?
+      - Think about the perpendicular direction only. Which part of the weight presses into the ramp?
+      - N balances only the perpendicular component of gravity, not all of it. Which component is that?
+      - Write the balance perpendicular to the ramp using the component you found, then read off N.
+
+  - id: friction_law
+    concept: friction_law
+    check: {expression: friction_magnitude, equals: ["mu*N"]}
+    hints:
+      - You know which way friction points. How big is it?
+      - Look at your friction arrow. What does its size depend on?
+      - Kinetic friction depends on μ and on how hard the surfaces press together. Which force measures that?
+      - Write the size of f using μ and the force that presses the block onto the ramp.
+    wrong_hints:
+      - Check the size of your friction force. Which force tells you how hard the block presses on the ramp?
+      - Compare what you used for friction with your value of N.
+      - Kinetic friction is μ times the normal force. Did you use the right normal force?
+      - Write f in terms of μ and N, then use the N you found perpendicular to the ramp.
+
+  - id: newton_along
+    concept: newtons_second_law
+    check: {expression: net_force_along_slope, equals: ["m*g*sin(theta) - f"], allow_sign_flip: true}
+    hints:
+      - Now look along the ramp. Which forces act in that direction?
+      - Pick a positive direction along the ramp. Which forces point that way, and which point the other way?
+      - Apply Newton's second law along the ramp. What does the net force along it equal?
+      - Write m a on one side, and on the other each force along the ramp with a + or − sign from your chosen direction.
+    wrong_hints:
+      - Check the signs in your equation along the ramp. Which forces point the same way as the block moves?
+      - Look at your friction term and your gravity term. Do they point the same way?
+      - Forces pointing opposite to your positive direction get a minus sign. Does each term have the right sign?
+      - Go through the terms one at a time and compare each sign with the arrows on your diagram.
+
+  - id: solve_acceleration
+    concept: newtons_second_law
+    check: {expression: acceleration, equals: ["g*sin(theta) - mu*g*cos(theta)"]}
+    hints:
+      - You have an equation along the ramp. What is left to find?
+      - Look at your equation along the ramp. Which quantity do you want on its own?
+      - Substitute what you know for f and N, then solve for a.
+      - Divide both sides by m and simplify. Check what happens to your answer when μ = 0.
+    wrong_hints:
+      - Check your final answer with μ = 0. Do you get the frictionless result you'd expect?
+      - Go back one line. Did anything change sign or lose a factor when you rearranged?
+      - Check your units, and try θ = 0. Should a block on a flat floor speed up by itself?
+      - Recheck the substitution for f and N into your equation along the ramp, one term at a time.
+
+# Common mistakes. Each one is tied to the step where it shows up, so it is
+# found in solution order. When the board matches, its hints replace the
+# step's generic wrong_hints.
+misconceptions:
+  - id: friction_points_down_slope
+    step: draw_friction
+    when: {object: friction, direction: down_slope}
+    hints:
+      - Look at your friction arrow. Which way is the block sliding?
+      - Compare your friction arrow with the direction of motion. Are they the same way?
+      - Kinetic friction opposes the sliding. Should it point the same way as the motion?
+      - Flip your friction arrow so it points up the ramp, opposite to the sliding.
+
+  - id: force_of_motion
+    step: only_real_forces
+    when: {object: other}
+    hints:
+      - Look at each arrow. Which object is exerting each one on the block?
+      - Check the arrow along the ramp that isn't friction. What is pushing the block with it?
+      - Motion doesn't need its own force. The block slides because of the forces already on your diagram.
+      - Remove the extra arrow. The part of gravity along the ramp already explains the motion.
+
+  - id: sin_cos_swapped_along
+    step: resolve_gravity_along
+    when: {expression: gravity_along_slope, equals: "m*g*cos(theta)"}
+    hints:
+      - Check your component along the ramp at θ = 0. A flat floor shouldn't push the block sideways. Does yours?
+      - Look at your resolving triangle. Is the side along the ramp opposite θ, or next to it?
+      - Sine goes with the side opposite the angle. Which side is opposite θ here?
+      - Mark θ between mg and the perpendicular to the ramp, then read off which side is opposite it.
+
+  - id: sin_cos_swapped_perp
+    step: resolve_gravity_perp
+    when: {expression: gravity_perp_slope, equals: "m*g*sin(theta)"}
+    hints:
+      - Check your perpendicular component at θ = 0. On a flat floor, how much of the weight presses down?
+      - Look at your resolving triangle. Is the perpendicular side opposite θ, or next to it?
+      - Cosine goes with the side next to the angle. Which side is next to θ here?
+      - Mark θ between mg and the perpendicular to the ramp, then read off which side is next to it.
+
+  - id: normal_equals_mg
+    step: normal_balance
+    when: {expression: normal_force, equals: "m*g"}
+    hints:
+      - Check your value for N. Would it stay the same if the ramp got steeper?
+      - Think about a block on a nearly vertical wall. How hard does it press on the wall?
+      - On a ramp, only part of the weight presses into the surface. Which part balances N?
+      - Write the balance perpendicular to the ramp using only the perpendicular component of gravity.
+
+  - id: friction_uses_mg
+    step: friction_law
+    when: {expression: friction_magnitude, equals: "mu*m*g"}
+    hints:
+      - Check your friction force. Which force did you multiply μ by?
+      - Compare what you used for friction with the N you found perpendicular to the ramp.
+      - Friction is μ times the normal force, and on a ramp N isn't mg. Which N should you use?
+      - Replace mg in your friction expression with the normal force you found from the perpendicular balance.
+
+  - id: friction_sign_along
+    step: newton_along
+    when: {expression: net_force_along_slope, equals: "m*g*sin(theta) + f", allow_sign_flip: true}
+    hints:
+      - Look at the friction term in your equation along the ramp. Which way does friction point on your diagram?
+      - Compare the direction of friction with the direction of the gravity component along the ramp.
+      - Friction points up the ramp and gravity's component points down it, so they can't have the same sign.
+      - Give friction the opposite sign to the component of gravity along the ramp.

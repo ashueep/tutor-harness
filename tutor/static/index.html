@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tutor</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<style>
+  :root { --bg:#f7f6f3; --card:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e2dd; --accent:#2f5bd3; --tutor:#eef2fc; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:760px; margin:0 auto; min-height:100vh; display:flex; flex-direction:column; padding:16px; gap:12px; }
+  header h1 { font-size:18px; margin:0 0 4px; }
+  .problem { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; color:var(--muted); font-size:15px; }
+  #chat { flex:1; display:flex; flex-direction:column; gap:10px; padding:4px 0; }
+  .msg { max-width:85%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; }
+  .student { align-self:flex-end; background:var(--card); border:1px solid var(--line); }
+  .student img { display:block; max-width:240px; border-radius:8px; margin-bottom:6px; }
+  .tutor { align-self:flex-start; background:var(--tutor); }
+  .meta { font-size:12px; color:var(--muted); margin-top:6px; }
+  details { font-size:13px; color:var(--muted); margin-top:6px; }
+  details ul { margin:4px 0; padding-left:18px; }
+  .ok { color:#2c7a3f; } .wrong, .missing { color:#b3261e; } .unsure { color:#9a6700; }
+  form { position:sticky; bottom:0; background:var(--bg); padding-top:8px; display:flex; gap:8px; align-items:flex-end; }
+  textarea { flex:1; resize:none; border:1px solid var(--line); border-radius:12px; padding:10px 12px; font:inherit; min-height:44px; max-height:140px; }
+  button, label.attach { border:0; border-radius:12px; padding:10px 14px; font:inherit; cursor:pointer; }
+  label.attach { background:var(--card); border:1px solid var(--line); }
+  button { background:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  #preview { font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">Tutor</h1>
+    <div class="problem" id="problem"></div>
+  </header>
+  <div id="chat"></div>
+  <div id="preview"></div>
+  <form id="form">
+    <label class="attach" title="Attach a photo of your working">📷<input id="file" type="file" accept="image/*" hidden></label>
+    <textarea id="text" rows="1" placeholder="Attach a photo of your working, then press Hint. You can also reply to the tutor here."></textarea>
+    <button id="send" type="submit">Hint</button>
+  </form>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+let sessionId = null;
+
+function render(el) {
+  if (window.renderMathInElement) renderMathInElement(el, { delimiters: [{ left: "$", right: "$", display: false }], throwOnError: false });
+}
+
+function add(cls, html) {
+  const div = document.createElement("div");
+  div.className = "msg " + cls;
+  div.innerHTML = html;
+  $("chat").appendChild(div);
+  render(div);
+  div.scrollIntoView({ behavior: "smooth", block: "end" });
+  return div;
+}
+
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function readingDetails(data) {
+  const r = data.reading;
+  if (!r) return "";
+  const objs = r.objects.map((o) => `<li>${esc(o.kind)} “${esc(o.label)}”, ${esc(o.direction)} <i>(${o.confidence.toFixed(2)})</i></li>`).join("");
+  const exps = r.expressions.map((e) => `<li>${esc(e.id)}: $${esc(e.latex)}$ <i>(${e.confidence.toFixed(2)})</i></li>`).join("");
+  const steps = data.steps.map((s) => `<li class="${s.status}">${esc(s.step)}: ${s.status}${s.misconception ? " (" + esc(s.misconception) + ")" : ""}</li>`).join("");
+  return `<details><summary>What I read</summary><div>${esc(r.summary)}</div><ul>${objs}${exps}</ul>
+          <div>Steps checked</div><ul>${steps}</ul></details>`;
+}
+
+async function start() {
+  const p = await (await fetch("/api/problem")).json();
+  $("title").textContent = p.title;
+  $("problem").textContent = p.problem;
+  const fd = new FormData();
+  fd.append("learner_id", localStorage.getItem("learner_id") || (() => { const id = "l" + Math.random().toString(36).slice(2, 10); localStorage.setItem("learner_id", id); return id; })());
+  sessionId = (await (await fetch("/api/session", { method: "POST", body: fd })).json()).session_id;
+  add("tutor", "Work the problem on paper, then send me a photo and press Hint whenever you're stuck. I'll give you a small nudge, not the answer. Press Hint again for a stronger one.");
+}
+
+$("file").addEventListener("change", () => {
+  const f = $("file").files[0];
+  $("preview").textContent = f ? `Attached: ${f.name}` : "";
+});
+
+$("text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
+});
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = $("text").value.trim();
+  const file = $("file").files[0];
+  const fd = new FormData();
+  fd.append("session_id", sessionId);
+  fd.append("text", text);
+  let html = "";
+  if (file) { fd.append("image", file); html += `<img src="${URL.createObjectURL(file)}" alt="your working">`; }
+  html += text ? esc(text) : (file ? "" : "<i>Hint</i>");
+  add("student", html);
+  $("text").value = ""; $("file").value = ""; $("preview").textContent = "";
+  $("send").disabled = true;
+  const thinking = add("tutor", "<i>Looking at your work…</i>");
+  try {
+    const res = await fetch("/api/message", { method: "POST", body: fd });
+    const data = await res.json();
+    thinking.remove();
+    if (!res.ok) { add("tutor", esc(data.detail || "Something went wrong.")); return; }
+    const a = data.action;
+    const meta = a.kind === "hint" ? `<div class="meta">Hint ${a.rung} of 4</div>` : "";
+    add("tutor", esc(a.text) + meta + readingDetails(data));
+  } catch (err) {
+    thinking.remove();
+    add("tutor", "I couldn't reach the server. Is it running?");
+  } finally {
+    $("send").disabled = false;
+  }
+});
+
+start();
+</script>
+</body>
+</html>
