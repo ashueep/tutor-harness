@@ -13,9 +13,13 @@ comes later; for now the surface is a plain chat with photo upload.
 
 ```bash
 pip install -r requirements.txt
-ant auth login            # or: export ANTHROPIC_API_KEY=...
+export ANTHROPIC_API_KEY=sk-ant-...   # key from console.anthropic.com
 uvicorn tutor.server:app --reload
 ```
+
+Instead of a key you can sign in with Anthropic's `ant` CLI (`ant auth login`).
+On many Linux machines `ant` is Apache Ant, the Java build tool, which fails
+with "Buildfile: build.xml does not exist!". If you see that, use the API key.
 
 Open http://localhost:8000, attach a photo of your working (or one of the
 drawings in `samples/`), and press Hint. Open **What I read** under a reply to
