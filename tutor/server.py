@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-import anthropic
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
@@ -17,16 +16,15 @@ from starlette.concurrency import run_in_threadpool
 from .checker import load_pack
 from .engine import Session, TutorEngine
 from .learner import LearnerStore
-from .llm import ClaudePhraser, ClaudeReader, ModelRefused, TemplatePhraser
+from .llm import AUTH_ERRORS, PROVIDER_ERRORS, make_provider
 
 STATIC = Path(__file__).parent / "static"
 DATA = Path(os.environ.get("TUTOR_DATA", Path.cwd() / "data"))
 MAX_UPLOAD = 15 * 1024 * 1024
 
 pack = load_pack(os.environ.get("TUTOR_PACK", "ramp_friction"))
-client = anthropic.Anthropic()
-phraser = TemplatePhraser() if os.environ.get("TUTOR_PHRASER") == "template" else ClaudePhraser(client)
-engine = TutorEngine(pack, ClaudeReader(client), phraser)
+reader, phraser = make_provider()
+engine = TutorEngine(pack, reader, phraser)
 learners = LearnerStore(DATA / "learners")
 sessions: dict[str, Session] = {}
 
@@ -65,9 +63,9 @@ async def message(
         raise HTTPException(413, "That photo is too large (15 MB max).")
     try:
         result = await run_in_threadpool(engine.hint, session, data or None, text.strip())
-    except anthropic.AuthenticationError:
-        raise HTTPException(500, "No valid Anthropic credentials. Run `ant auth login` or set ANTHROPIC_API_KEY, then restart.")
-    except (anthropic.APIError, ModelRefused) as e:
+    except AUTH_ERRORS:
+        raise HTTPException(500, "The model provider rejected the credentials. Check the keys in your environment (see README), then restart.")
+    except PROVIDER_ERRORS as e:
         raise HTTPException(502, f"The model call failed: {e}")
 
     # Update the learner model after replying, so the student never waits on it.

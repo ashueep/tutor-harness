@@ -11,26 +11,38 @@ comes later; for now the surface is a plain chat with photo upload.
 
 ## Run it
 
+The default model provider is **Azure OpenAI**. Claude is still supported.
+
 ```bash
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=sk-ant-...   # key from console.anthropic.com
+
+# Azure OpenAI (default)
+export AZURE_OPENAI_ENDPOINT=https://<your-resource>.openai.azure.com
+export AZURE_OPENAI_API_KEY=...
+export TUTOR_MODEL=<your deployment name>   # default: gpt-5.1
+
 uvicorn tutor.server:app --reload
 ```
 
-Instead of a key you can sign in with Anthropic's `ant` CLI (`ant auth login`).
-On many Linux machines `ant` is Apache Ant, the Java build tool, which fails
-with "Buildfile: build.xml does not exist!". If you see that, use the API key.
+Use a vision-capable deployment that supports structured outputs (gpt-5.1,
+gpt-5, gpt-4.1, gpt-4o, ...). Reading handwriting is the hardest job here,
+so start with the strongest model you can deploy.
+
+To use Claude instead: `export TUTOR_PROVIDER=claude ANTHROPIC_API_KEY=sk-ant-...`
+(`TUTOR_MODEL` then defaults to `claude-opus-5-5`). On many Linux machines the
+`ant` command is Apache Ant, not Anthropic's CLI, so use the API key.
 
 Open http://localhost:8000, attach a photo of your working (or one of the
 drawings in `samples/`), and press Hint. Open **What I read** under a reply to
 see the transcription and which steps passed.
 
-Tests (no API calls): `pytest`
+Tests (no model calls): `pytest`
 
-Settings (environment variables): `TUTOR_PACK` (default `ramp_friction`),
-`TUTOR_MODEL` (default `claude-opus-5-5`), `TUTOR_PHRASER=template` to skip
-the rewording call and use the pack's hint text verbatim, `TUTOR_DATA` for
-where learner files are kept.
+Other settings: `TUTOR_PACK` (default `ramp_friction`), `TUTOR_PHRASER=template`
+to skip the rewording call and use the pack's hint text verbatim,
+`TUTOR_PHRASER_MODEL` for a cheaper rewording deployment (Azure),
+`TUTOR_READER_EFFORT` / `TUTOR_PHRASER_EFFORT` (`low`/`medium`/`high`, Azure
+reasoning models only), `TUTOR_DATA` for where learner files are kept.
 
 ## How a hint is made
 
@@ -74,7 +86,8 @@ tutor/
   schemas.py     contracts: BoardReading, TutorAction, Pack
   checker.py     deterministic step/misconception checking (sympy)
   engine.py      the loop + hint ladder + session state
-  llm.py         Claude reader (vision → structured output) and phraser
+  llm.py         reader (vision → structured output) and phraser,
+                 for Azure OpenAI and Claude
   learner.py     per-concept mastery (BKT), saved as JSON per learner
   server.py      FastAPI chat backend
   static/        chat page

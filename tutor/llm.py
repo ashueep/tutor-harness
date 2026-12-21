@@ -1,5 +1,7 @@
 """The two places the model is used: reading the page, and phrasing a hint.
 
+Two providers: Azure OpenAI (default) and Claude. Pick with TUTOR_PROVIDER.
+
 The model never decides whether the student is right. The reader only
 transcribes; the checker (checker.py) decides; the phraser only rewords a hint
 the pack already wrote, and is guarded so it can't add the answer.
@@ -15,17 +17,25 @@ import re
 from typing import Protocol
 
 import anthropic
+import openai
 from PIL import Image, ImageOps
 
 from .schemas import BoardReading, Pack
 
-MODEL = os.environ.get("TUTOR_MODEL", "claude-opus-5-5")
+CLAUDE_MODEL = "claude-opus-5-5"
+AZURE_DEFAULT_DEPLOYMENT = "gpt-5.1"
+MODEL = os.environ.get("TUTOR_MODEL", CLAUDE_MODEL)  # Claude model id
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 MAX_EDGE = 1568  # long edge in px; larger photos are downscaled before sending
 
 
 class ModelRefused(RuntimeError):
     pass
+
+
+# Errors a provider call can raise that the server turns into a friendly message.
+PROVIDER_ERRORS = (anthropic.APIError, openai.APIError, ModelRefused)
+AUTH_ERRORS = (anthropic.AuthenticationError, openai.AuthenticationError)
 
 
 def prepare_image(data: bytes) -> tuple[str, str]:
@@ -154,3 +164,91 @@ class ClaudePhraser:
         text = "".join(b.text for b in response.content if b.type == "text").strip()
         text = re.sub(r"^[\"']|[\"']$", "", text)
         return text if safe_rewording(template, text) else template
+
+
+# ---------------------------------------------------------------- Azure OpenAI
+
+
+def azure_client() -> openai.OpenAI:
+    """Azure OpenAI through its v1 endpoint (no api-version needed).
+
+    AZURE_OPENAI_ENDPOINT: https://<resource>.openai.azure.com
+    AZURE_OPENAI_API_KEY:  a key for that resource
+    """
+    endpoint = os.environ["AZURE_OPENAI_ENDPOINT"].rstrip("/")
+    if not endpoint.endswith("/openai/v1"):
+        endpoint += "/openai/v1"
+    return openai.OpenAI(base_url=endpoint + "/", api_key=os.environ["AZURE_OPENAI_API_KEY"])
+
+
+def _reasoning_args(effort_env: str) -> dict:
+    # reasoning_effort only works on reasoning models (gpt-5.x, o-series);
+    # leave it unset for gpt-4.1 / gpt-4o deployments.
+    effort = os.environ.get(effort_env)
+    return {"reasoning_effort": effort} if effort else {}
+
+
+class AzureOpenAIReader:
+    def __init__(self, client: openai.OpenAI | None = None, deployment: str | None = None):
+        self.client = client or azure_client()
+        self.deployment = deployment or os.environ.get("TUTOR_MODEL", AZURE_DEFAULT_DEPLOYMENT)
+
+    def read(self, pack: Pack, image: bytes, student_text: str = "") -> BoardReading:
+        media_type, data = prepare_image(image)
+        content = [
+            {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{data}", "detail": "high"}},
+            {"type": "text", "text": "Transcribe this student's working."
+             + (f"\nThe student also said: {student_text}" if student_text else "")},
+        ]
+        completion = self.client.chat.completions.parse(
+            model=self.deployment,
+            max_completion_tokens=16000,
+            **_reasoning_args("TUTOR_READER_EFFORT"),
+            messages=[
+                {"role": "system", "content": reader_system_prompt(pack)},
+                {"role": "user", "content": content},
+            ],
+            response_format=BoardReading,
+        )
+        message = completion.choices[0].message
+        if message.refusal or message.parsed is None:
+            raise ModelRefused(f"Reader got no reading ({message.refusal or completion.choices[0].finish_reason})")
+        return message.parsed
+
+
+class AzureOpenAIPhraser:
+    def __init__(self, client: openai.OpenAI | None = None, deployment: str | None = None):
+        self.client = client or azure_client()
+        self.deployment = deployment or os.environ.get(
+            "TUTOR_PHRASER_MODEL", os.environ.get("TUTOR_MODEL", AZURE_DEFAULT_DEPLOYMENT))
+
+    def phrase(self, pack: Pack, template: str, rung: int, context: str) -> str:
+        prompt = json.dumps({"problem": pack.problem, "student_work": context, "hint": template, "rung": rung})
+        try:
+            completion = self.client.chat.completions.create(
+                model=self.deployment,
+                max_completion_tokens=2000,
+                **_reasoning_args("TUTOR_PHRASER_EFFORT"),
+                messages=[{"role": "system", "content": PHRASER_SYSTEM}, {"role": "user", "content": prompt}],
+            )
+        except openai.APIError:
+            return template
+        text = (completion.choices[0].message.content or "").strip()
+        text = re.sub(r"^[\"']|[\"']$", "", text)
+        return text if safe_rewording(template, text) else template
+
+
+# ---------------------------------------------------------------- choose
+
+
+def make_provider(provider: str | None = None, phraser: str | None = None) -> tuple[Reader, Phraser]:
+    """TUTOR_PROVIDER: 'azure' (default) or 'claude'. TUTOR_PHRASER=template skips rewording."""
+    provider = (provider or os.environ.get("TUTOR_PROVIDER", "azure")).lower()
+    use_template = (phraser or os.environ.get("TUTOR_PHRASER", "")) == "template"
+    if provider == "claude":
+        client = anthropic.Anthropic()
+        return ClaudeReader(client), TemplatePhraser() if use_template else ClaudePhraser(client)
+    if provider == "azure":
+        client = azure_client()
+        return AzureOpenAIReader(client), TemplatePhraser() if use_template else AzureOpenAIPhraser(client)
+    raise ValueError(f"Unknown TUTOR_PROVIDER {provider!r}; use 'azure' or 'claude'")
