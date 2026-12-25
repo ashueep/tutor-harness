@@ -36,14 +36,16 @@ relations:
 # What the reader looks for on the page.
 observe:
   objects:
-    what: force arrows drawn on the block
+    what: arrows in the drawing
     kinds:
-      gravity: weight, mg, W, F_g
+      gravity: weight, mg, W, F_g, and also its components such as mg sinθ or mg cosθ
       normal: N, R, normal reaction
       friction: f, F_f, f_k, μN, friction
       applied: a push or pull from outside (not part of this problem)
       tension: a rope or string force (not part of this problem)
-      other: anything else, such as a "force of motion" or "net force" arrow
+      acceleration: a, a_x, a_y or v, showing motion; not a force
+      axis: a coordinate axis, x or y, or a stray mark that names no force
+      other: a force that is none of the above, such as a "force of motion" or "net force" arrow
     directions:
       vertical_down: straight down, toward the ground
       vertical_up: straight up
@@ -60,6 +62,11 @@ observe:
     friction_magnitude: what the student set the friction force f equal to
     net_force_along_slope: the right-hand side of the student's Newton's second law along the ramp (m a = ...)
     acceleration: the student's final expression for a
+  # An arrow's label counts as writing the quantity down.
+  from_labels:
+    - {object: gravity, direction: down_slope, expression: gravity_along_slope}
+    - {object: gravity, direction: perpendicular_in, expression: gravity_perp_slope}
+    - {object: friction, expression: friction_magnitude}
 
 concepts:
   weight: Gravity acts on every body, straight down, with magnitude mg.
@@ -128,6 +135,7 @@ steps:
   - id: resolve_gravity_along
     concept: resolving_on_incline
     check: {expression: gravity_along_slope, equals: ["m*g*sin(theta)"]}
+    implied_by: [newton_along, solve_acceleration]
     hints:
       - Your forces point in different directions. Which directions will you use as your axes?
       - Look at your weight arrow. It's the only one not lined up with the ramp. What could you do with it?
@@ -142,6 +150,7 @@ steps:
   - id: resolve_gravity_perp
     concept: resolving_on_incline
     check: {expression: gravity_perp_slope, equals: ["m*g*cos(theta)"]}
+    implied_by: [normal_balance, solve_acceleration]
     hints:
       - You've found the part of gravity along the ramp. What about the part pressing into it?
       - Look at your resolving triangle again. Which side haven't you written down yet?
@@ -156,6 +165,7 @@ steps:
   - id: normal_balance
     concept: normal_force
     check: {expression: normal_force, equals: ["m*g*cos(theta)"]}
+    implied_by: [solve_acceleration]
     hints:
       - The block doesn't sink into or jump off the ramp. What does that tell you about forces perpendicular to it?
       - Look at the forces perpendicular to the ramp only. Which ones are there?
@@ -170,6 +180,7 @@ steps:
   - id: friction_law
     concept: friction_law
     check: {expression: friction_magnitude, equals: ["mu*N"]}
+    implied_by: [solve_acceleration]
     hints:
       - You know which way friction points. How big is it?
       - Look at your friction arrow. What does its size depend on?
@@ -183,7 +194,8 @@ steps:
 
   - id: newton_along
     concept: newtons_second_law
-    check: {expression: net_force_along_slope, equals: ["m*g*sin(theta) - f"], allow_sign_flip: true}
+    check: {expression: net_force_along_slope, equals: ["m*g*sin(theta) - f", "m*g*sin(theta) - mu*m*g*cos(theta)"], allow_sign_flip: true}
+    implied_by: [solve_acceleration]
     hints:
       - Now look along the ramp. Which forces act in that direction?
       - Pick a positive direction along the ramp. Which forces point that way, and which point the other way?
@@ -197,7 +209,7 @@ steps:
 
   - id: solve_acceleration
     concept: newtons_second_law
-    check: {expression: acceleration, equals: ["g*sin(theta) - mu*g*cos(theta)"]}
+    check: {expression: acceleration, equals: ["g*sin(theta) - mu*g*cos(theta)", "g*(sin(theta) - mu*cos(theta))"]}
     hints:
       - You have an equation along the ramp. What is left to find?
       - Look at your equation along the ramp. Which quantity do you want on its own?
@@ -233,21 +245,61 @@ misconceptions:
 
   - id: sin_cos_swapped_along
     step: resolve_gravity_along
-    when: {expression: gravity_along_slope, equals: "m*g*cos(theta)"}
+    # Seen in the components themselves, or in what the student did with them.
+    when:
+      - {expression: gravity_along_slope, equals: "m*g*cos(theta)"}
+      - {expression: net_force_along_slope, equals: ["m*g*cos(theta) - f", "m*g*cos(theta) - mu*m*g*sin(theta)"], allow_sign_flip: true}
+      - {expression: acceleration, equals: ["g*cos(theta) - mu*g*sin(theta)", "g*cos(theta) - mu*g*cos(theta)"]}
     hints:
+      - Look again at how you broke mg into its two components. How did you decide the size of each one?
       - Check your component along the ramp at θ = 0. A flat floor shouldn't push the block sideways. Does yours?
-      - Look at your resolving triangle. Is the side along the ramp opposite θ, or next to it?
-      - Sine goes with the side opposite the angle. Which side is opposite θ here?
+      - Look at your resolving triangle. Sine goes with the side opposite the angle. Which side is opposite θ here?
       - Mark θ between mg and the perpendicular to the ramp, then read off which side is opposite it.
+    beliefs: &split_beliefs
+      - id: x_is_always_cos
+        says: The x axis (or horizontal) component always gets cos and the y axis (or vertical) component always gets sin.
+        said_if: (\bx\b|horizontal|\by\b|vertical).{0,30}(cos|sin)|(cos|sin).{0,15}(\bx\b|horizontal)|taught|usual
+        explain:
+          - >-
+            The "x gets cos" rule works when the angle is measured from the x axis.
+            So look at your drawing: is θ measured from your tilted x axis, or from somewhere else?
+          - >-
+            The rule you learned is really about the angle, not the axis: the side next to the angle gets cos,
+            and the side across from it gets sin. In your drawing θ is the angle between mg and the line
+            perpendicular to the ramp. Which of your two components sits next to that angle?
+    found_if:
+      - (swap|switch|flip|revers|other way (a)?round)(?!.{0,15}(axis|axes|arrow))
+      - should.{0,25}sin
+      - sin.{0,10}(for|along) (the )?(x|ramp|slope|incline)
+    why: &split_why
+      - >-
+        Here's why. θ isn't measured from your x axis here: it sits between mg and the line perpendicular to the ramp.
+        So the part of mg into the ramp is next to θ and gets cos, and the part along the ramp is across from θ and gets sin.
+      - >-
+        Here's another way to see it. Draw mg straight down as the longest side of a right triangle, with one short side
+        going into the ramp and the other along it. When you tilt a flat floor up by θ, the line perpendicular to it tilts away from
+        vertical by the same θ. That puts θ at the top, between mg and the side going into the ramp. That side touches θ,
+        so it is mg cos θ. The side along the ramp faces θ, so it is mg sin θ.
+      - >-
+        Try it with numbers. On a gentle 10° ramp, sin is about 0.17 and cos is about 0.98. Only a small part of the weight
+        pulls the block along a gentle ramp, and nearly all of it presses into the surface. That matches sin along and cos into the ramp.
 
   - id: sin_cos_swapped_perp
     step: resolve_gravity_perp
-    when: {expression: gravity_perp_slope, equals: "m*g*sin(theta)"}
+    when:
+      - {expression: gravity_perp_slope, equals: "m*g*sin(theta)"}
+      - {expression: normal_force, equals: "m*g*sin(theta)"}
     hints:
+      - Look again at how you broke mg into its two components. How did you decide the size of each one?
       - Check your perpendicular component at θ = 0. On a flat floor, how much of the weight presses down?
-      - Look at your resolving triangle. Is the perpendicular side opposite θ, or next to it?
-      - Cosine goes with the side next to the angle. Which side is next to θ here?
+      - Look at your resolving triangle. Cosine goes with the side next to the angle. Which side is next to θ here?
       - Mark θ between mg and the perpendicular to the ramp, then read off which side is next to it.
+    beliefs: *split_beliefs
+    found_if:
+      - (swap|switch|flip|revers|other way (a)?round)(?!.{0,15}(axis|axes|arrow))
+      - should.{0,25}cos
+      - cos.{0,10}(for|into) (the )?(y|ramp|slope|incline)
+    why: *split_why
 
   - id: normal_equals_mg
     step: normal_balance

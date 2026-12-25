@@ -1,4 +1,4 @@
-"""The two places the model is used: reading the page, and phrasing a hint.
+"""The model providers, and the two simplest uses: a one-look reader and the hint phraser.
 
 Two providers: Azure OpenAI (default) and Claude. Pick with TUTOR_PROVIDER.
 
@@ -20,7 +20,9 @@ import anthropic
 import openai
 from PIL import Image, ImageOps
 
+from .answerer import Answerer, ModelAnswerer
 from .schemas import BoardReading, Pack
+from .staged_reader import StagedReader, as_data_url
 
 CLAUDE_MODEL = "claude-opus-5-5"
 AZURE_DEFAULT_DEPLOYMENT = "gpt-5.1"
@@ -107,6 +109,27 @@ class ClaudeReader:
         return response.parsed_output
 
 
+class ClaudeAsker:
+    """One structured call to Claude, with or without an image."""
+
+    def __init__(self, client: anthropic.Anthropic | None = None, model: str = MODEL):
+        self.client = client or anthropic.Anthropic()
+        self.model = model
+
+    def ask(self, system, schema, text="", image=None):
+        content = [{"type": "text", "text": text or "Here is the photo."}]
+        if image is not None:
+            data = base64.standard_b64encode(image).decode()
+            content.insert(0, {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}})
+        response = self.client.beta.messages.parse(
+            model=self.model, max_tokens=8000, betas=[FALLBACK_BETA], fallbacks="default",
+            output_config={"effort": "medium"}, system=system,
+            messages=[{"role": "user", "content": content}], output_format=schema)
+        if response.stop_reason == "refusal" or response.parsed_output is None:
+            raise ModelRefused(f"No answer (stop_reason={response.stop_reason})")
+        return response.parsed_output
+
+
 # ---------------------------------------------------------------- phraser
 
 
@@ -129,7 +152,7 @@ Rules:
 - One or two short sentences, spoken directly to the student. No preamble, no praise padding.
 - Reply with the reworded hint only."""
 
-_MATH_TOKENS = ("=", "sin", "cos", "tan", "μ", "mu ", "θ", "theta", "√")
+_MATH_TOKENS = ("=", "sin", "cos", "tan", "μ", "mu ", "θ", "theta", "√", "swap", "switch", "mixed up", "other way", "opposite", "adjacent")
 
 
 def safe_rewording(template: str, candidate: str) -> bool:
@@ -146,7 +169,7 @@ class ClaudePhraser:
         self.model = model
 
     def phrase(self, pack: Pack, template: str, rung: int, context: str) -> str:
-        prompt = json.dumps({"problem": pack.problem, "student_work": context, "hint": template, "rung": rung})
+        prompt = json.dumps({"problem": pack.problem, "student_work": context, "hint": template, "rung": rung}, ensure_ascii=False)
         try:
             response = self.client.beta.messages.create(
                 model=self.model,
@@ -188,7 +211,40 @@ def _reasoning_args(effort_env: str) -> dict:
     return {"reasoning_effort": effort} if effort else {}
 
 
+class AzureOpenAIAsker:
+    """One structured call to the deployment, with or without an image."""
+
+    def __init__(self, client: openai.OpenAI | None = None, deployment: str | None = None):
+        self.client = client or azure_client()
+        self.deployment = deployment or os.environ.get("TUTOR_MODEL", AZURE_DEFAULT_DEPLOYMENT)
+        self._sampling = {"temperature": 0}
+
+    def ask(self, system, schema, text="", image=None):
+        content = [{"type": "text", "text": text or "Here is the photo."}]
+        if image is not None:
+            content.insert(0, {"type": "image_url", "image_url": {"url": as_data_url(image), "detail": "high"}})
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": content}]
+        try:
+            completion = self._call(messages, schema)
+        except openai.BadRequestError as e:
+            if not self._sampling or "temperature" not in str(e):
+                raise
+            self._sampling = {}  # reasoning models don't take a temperature
+            completion = self._call(messages, schema)
+        message = completion.choices[0].message
+        if message.refusal or message.parsed is None:
+            raise ModelRefused(f"No answer ({message.refusal or completion.choices[0].finish_reason})")
+        return message.parsed
+
+    def _call(self, messages, schema):
+        return self.client.chat.completions.parse(
+            model=self.deployment, max_completion_tokens=8000, messages=messages, response_format=schema,
+            **self._sampling, **_reasoning_args("TUTOR_READER_EFFORT"))
+
+
 class AzureOpenAIReader:
+    """Reads the whole page in one look. Fine for strong vision models only."""
+
     def __init__(self, client: openai.OpenAI | None = None, deployment: str | None = None):
         self.client = client or azure_client()
         self.deployment = deployment or os.environ.get("TUTOR_MODEL", AZURE_DEFAULT_DEPLOYMENT)
@@ -223,7 +279,7 @@ class AzureOpenAIPhraser:
             "TUTOR_PHRASER_MODEL", os.environ.get("TUTOR_MODEL", AZURE_DEFAULT_DEPLOYMENT))
 
     def phrase(self, pack: Pack, template: str, rung: int, context: str) -> str:
-        prompt = json.dumps({"problem": pack.problem, "student_work": context, "hint": template, "rung": rung})
+        prompt = json.dumps({"problem": pack.problem, "student_work": context, "hint": template, "rung": rung}, ensure_ascii=False)
         try:
             completion = self.client.chat.completions.create(
                 model=self.deployment,
@@ -241,14 +297,21 @@ class AzureOpenAIPhraser:
 # ---------------------------------------------------------------- choose
 
 
-def make_provider(provider: str | None = None, phraser: str | None = None) -> tuple[Reader, Phraser]:
-    """TUTOR_PROVIDER: 'azure' (default) or 'claude'. TUTOR_PHRASER=template skips rewording."""
+def make_provider(provider: str | None = None, phraser: str | None = None) -> tuple[Reader, Phraser, Answerer]:
+    """TUTOR_PROVIDER: 'azure' (default) or 'claude'. TUTOR_PHRASER=model lets the
+    model reword hints; by default the pack's own wording is used, which stays on point.
+    TUTOR_READER: 'staged' (several small looks) or 'single' (one look, the default for Claude)."""
     provider = (provider or os.environ.get("TUTOR_PROVIDER", "azure")).lower()
-    use_template = (phraser or os.environ.get("TUTOR_PHRASER", "")) == "template"
+    use_template = (phraser or os.environ.get("TUTOR_PHRASER", "template")) == "template"
+    staged = os.environ.get("TUTOR_READER", "").lower()
     if provider == "claude":
         client = anthropic.Anthropic()
-        return ClaudeReader(client), TemplatePhraser() if use_template else ClaudePhraser(client)
+        asker = ClaudeAsker(client)
+        reader = StagedReader(asker) if staged == "staged" else ClaudeReader(client)
+        return reader, TemplatePhraser() if use_template else ClaudePhraser(client), ModelAnswerer(asker)
     if provider == "azure":
         client = azure_client()
-        return AzureOpenAIReader(client), TemplatePhraser() if use_template else AzureOpenAIPhraser(client)
+        asker = AzureOpenAIAsker(client)
+        reader = AzureOpenAIReader(client) if staged == "single" else StagedReader(asker)
+        return reader, TemplatePhraser() if use_template else AzureOpenAIPhraser(client), ModelAnswerer(asker)
     raise ValueError(f"Unknown TUTOR_PROVIDER {provider!r}; use 'azure' or 'claude'")

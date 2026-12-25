@@ -21,6 +21,7 @@ def test_chat_round_trip(tmp_path, monkeypatch):
     monkeypatch.setattr(server.engine, "reader", StaticReader(BoardReading.model_validate(board["reading"])))
     monkeypatch.setattr(server.engine, "phraser", TemplatePhraser())
     monkeypatch.setattr(server.learners, "root", tmp_path)
+    monkeypatch.setattr(server.traces, "root", tmp_path / "traces")
     c = TestClient(server.app)
     assert "ramp" in c.get("/api/problem").json()["problem"]
     sid = c.post("/api/session", data={"learner_id": "t1"}).json()["session_id"]

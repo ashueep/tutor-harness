@@ -3,3 +3,6 @@ __pycache__/
 data/
 .venv/
 .env
+
+# Photos of real student work stay on this computer
+samples/handwritten_*
