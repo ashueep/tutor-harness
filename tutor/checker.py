@@ -7,6 +7,7 @@ tutor always nudges on the clear first error.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -30,7 +31,7 @@ def load_pack(name_or_path: str) -> Pack:
     path = Path(name_or_path)
     if not path.exists():
         path = PACK_DIR / f"{name_or_path}.yaml"
-    return Pack.model_validate(yaml.safe_load(path.read_text()))
+    return Pack.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 @dataclass
@@ -67,10 +68,27 @@ class ExpressionMath:
         self.relations = {self.names[k]: self.parse(v) for k, v in pack.relations.items()}
 
     def parse(self, text: str) -> sympy.Expr | None:
+        # Models sometimes leave LaTeX in: "m*g*\\cos(\\theta)".
+        text = text.replace("\\", "").replace("θ", "theta").replace("μ", "mu").replace("µ", "mu")
+        text = re.sub(r"\b(?:sympy|sp|math)\.", "", text)
+        # sympify evaluates its input, so only let plain maths through.
+        if not re.fullmatch(r"[\w\s.+\-*/^()]+", text):
+            return None
+        if set(re.findall(r"[A-Za-z_]\w*", text)) - set(self.names) - {"sin", "cos", "tan", "sqrt"}:
+            return None
         try:
             return sympy.sympify(text, locals=self.names)
-        except (sympy.SympifyError, SyntaxError, TypeError, AttributeError):
+        except (sympy.SympifyError, SyntaxError, TypeError, AttributeError, ValueError):
             return None
+
+    def sides(self, text: str) -> list[str]:
+        """What a quantity was set equal to. The reader sometimes sends the whole
+        equation, "N = m*g*cos(theta)" or "m*a = X = Y"; the first side is then
+        the name of the quantity, and the rest are its values."""
+        eq = re.fullmatch(r"\s*Eq\((.*),(.*)\)\s*", text)
+        parts = list(eq.groups()) if eq else [p for p in re.split(r"[=\n;]+", text)]
+        parts = [p.strip() for p in parts if p.strip()]
+        return parts[1:] if len(parts) > 1 else parts
 
     def normalise(self, expr: sympy.Expr) -> sympy.Expr:
         for _ in range(len(self.relations) + 1):
@@ -103,13 +121,29 @@ def _objects(reading: BoardReading, kind: str) -> list[DrawnObject]:
     return [o for o in reading.objects if o.kind == kind]
 
 
-def _expression(reading: BoardReading, expr_id: str) -> WrittenExpression | None:
-    found = [e for e in reading.expressions if e.id == expr_id and e.sympy.strip()]
-    return max(found, key=lambda e: e.confidence) if found else None
+def _expressions(reading: BoardReading, expr_id: str) -> list[WrittenExpression]:
+    return [e for e in reading.expressions if e.id == expr_id and e.sympy.strip()]
 
 
-def _matches(check: Check, reading: BoardReading, math: ExpressionMath) -> tuple[bool, object | None]:
-    """Does the board satisfy this check? Returns (matched, evidence)."""
+def with_label_expressions(pack: Pack, reading: BoardReading) -> BoardReading:
+    """Add the quantities the student stated as arrow labels, not as equations."""
+    names = set(pack.symbols)
+    added = []
+    for o in reading.objects:
+        if not o.sympy.strip() or o.sympy.strip() in names:  # a bare "f" or "N" states nothing
+            continue
+        for rule in pack.observe.from_labels:
+            if o.kind == rule.object and rule.direction in (None, o.direction):
+                added.append(WrittenExpression(id=rule.expression, latex=o.label, sympy=o.sympy, confidence=o.confidence))
+    return reading.model_copy(update={"expressions": reading.expressions + added}) if added else reading
+
+
+def _matches(check: Check, reading: BoardReading, math: ExpressionMath, every: bool = True) -> tuple[bool, object | None]:
+    """Does the board satisfy this check? Returns (matched, evidence).
+
+    A quantity can be written more than once. With `every`, all versions must
+    match (is the step right?); without it, one is enough (is this mistake there?).
+    """
     if check.no_objects is not None:
         extra = [o for o in reading.objects if o.kind in check.no_objects]
         return (not extra, extra[0] if extra else None)
@@ -122,16 +156,27 @@ def _matches(check: Check, reading: BoardReading, math: ExpressionMath) -> tuple
             return True, good[0]
         return False, (objs[0] if objs else None)
     if check.expression is not None:
-        expr = _expression(reading, check.expression)
-        if expr is None:
+        written = _expressions(reading, check.expression)
+        if not written:
             return False, None
-        ok = any(math.equal(expr.sympy, form, check.allow_sign_flip) for form in check.equals_list())
-        return ok, expr
+
+        def right(side: str) -> bool:
+            return any(math.equal(side, form, check.allow_sign_flip) for form in check.equals_list())
+
+        verdicts = [(e, [right(side) for side in math.sides(e.sympy)]) for e in written]
+        if every:
+            bad = [e for e, v in verdicts if not v or not all(v)]
+            # Maths we can't make sense of is a reading problem, not a mistake: ask.
+            bad = [e if any(math.parse(s) is not None for s in math.sides(e.sympy)) else e.model_copy(update={"confidence": 0.3}) for e in bad]
+            return (False, max(bad, key=lambda e: e.confidence)) if bad else (True, written[0])
+        hits = [e for e, v in verdicts if any(v)]
+        return (True, max(hits, key=lambda e: e.confidence)) if hits else (False, written[0])
     raise ValueError(f"Check has no condition: {check}")
 
 
 def check_board(pack: Pack, reading: BoardReading) -> CheckReport:
     math = math_for(pack)
+    reading = with_label_expressions(pack, reading)
     results: list[StepResult] = []
     for step in pack.steps:
         ok, evidence = _matches(step.check, reading, math)
@@ -143,10 +188,14 @@ def check_board(pack: Pack, reading: BoardReading) -> CheckReport:
         # Not satisfied. Is it absent, or attempted and wrong?
         misconception = None
         for m in (m for m in pack.misconceptions if m.step == step.id):
-            hit, ev = _matches(m.when, reading, math)
-            if hit:
-                misconception, evidence = m, ev
+            hit = next((ev for w in m.patterns() for ok, ev in [_matches(w, reading, math, every=False)] if ok), None)
+            if hit is not None:
+                misconception, evidence = m, hit
                 break
+
+        if evidence is None and any(_matches(pack.step(s).check, reading, math)[0] for s in step.implied_by):
+            results.append(StepResult(step, "ok"))
+            continue
 
         if evidence is None and step.check.object is not None:
             # Missing an arrow while some other arrow is a shaky read? Maybe that

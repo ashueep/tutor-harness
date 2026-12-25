@@ -38,8 +38,15 @@ see the transcription and which steps passed.
 
 Tests (no model calls): `pytest`
 
-Other settings: `TUTOR_PACK` (default `ramp_friction`), `TUTOR_PHRASER=template`
-to skip the rewording call and use the pack's hint text verbatim,
+**Traces.** Every conversation is saved under `data/traces/`, one folder per
+session: `conversation.md` (the chat, what was read, the checks), `trace.jsonl`
+(the same in full) and the photos, without their location data. `data/` is
+git-ignored.
+
+Other settings: `TUTOR_PACK` (default `ramp_friction`), `TUTOR_PHRASER=model`
+to let the model reword hints (by default the pack's text is used verbatim),
+`TUTOR_READER=single` to read a page in one look instead of several (`staged`,
+the default on Azure; Claude defaults to `single`),
 `TUTOR_PHRASER_MODEL` for a cheaper rewording deployment (Azure),
 `TUTOR_READER_EFFORT` / `TUTOR_PHRASER_EFFORT` (`low`/`medium`/`high`, Azure
 reasoning models only), `TUTOR_DATA` for where learner files are kept.
@@ -47,20 +54,31 @@ reasoning models only), `TUTOR_DATA` for where learner files are kept.
 ## How a hint is made
 
 ```
-photo ──► Reader (model)       transcribes the page into BoardReading:
-                               force arrows (kind, direction, label) and the
-                               student's expressions as LaTeX + sympy, each
-                               with a confidence. It does not judge.
+photo ──► Reader (model+code)  several small looks at the photo, none told the
+                               physics, so it copies the page and not the
+                               textbook: copy the lines, find the drawing, zoom
+                               in, ask where each arrowhead is. Code combines
+                               those into ramp directions. Result: BoardReading
+                               (arrows and expressions, each with a confidence).
       ──► Checker (code)       walks the topic pack's steps in order and
                                compares with sympy. First step missing/wrong
                                = the gap. Shaky read (< 0.6) → ask, don't correct.
-      ──► Ladder (code)        same gap as last press → next rung; new gap → rung 1.
-      ──► Phraser (model)      rewords the pack's hint for that rung. Guarded:
-                               if it adds maths, the pack's text is used instead.
+      ──► Ladder (code)        each gap has its own rung; every press goes one up.
+      ──► Phraser              the pack's hint for that rung (optionally reworded).
       ──► reply in chat
       ──► Learner model        BKT mastery per concept, updated in the background
                                after the reply. Hinted steps count for less.
 ```
+
+When the student types a reply instead of sending a new photo, the photo is not
+read again and the ladder doesn't move. The **Answerer** (model) replies using the
+checker's verdict: it responds to what they said, then moves them on.
+
+- A mistaken belief listed in the pack ("x always gets cos") gets the pack's explanation.
+- Once their words show they have found the fix, it confirms it and explains why.
+- Until then a guard drops any sentence that gives the fix away. Dropped sentences
+  are kept in the trace.
+- No question is asked twice, even reworded.
 
 The model never decides whether the student is right. That's the checker's job,
 using the topic pack.
@@ -86,8 +104,11 @@ tutor/
   schemas.py     contracts: BoardReading, TutorAction, Pack
   checker.py     deterministic step/misconception checking (sympy)
   engine.py      the loop + hint ladder + session state
-  llm.py         reader (vision → structured output) and phraser,
-                 for Azure OpenAI and Claude
+  staged_reader.py  reads the photo in small steps
+  drawing.py     combines the looks at the drawing into arrow directions
+  answerer.py    replies to the student, and the guard on those replies
+  trace.py       saves each conversation under data/traces
+  llm.py         Azure OpenAI and Claude calls, one-look reader, phraser
   learner.py     per-concept mastery (BKT), saved as JSON per learner
   server.py      FastAPI chat backend
   static/        chat page
@@ -98,6 +119,8 @@ samples/         drawn sample pages to try (scripts/make_samples.py)
 
 ## Not done yet
 
+- An N arrow drawn straight up, instead of perpendicular to the ramp, is read as
+  perpendicular: the model can't tell the two apart reliably.
 - Whiteboard surface (tldraw), which will send BoardReading straight from
   snap-able arrows instead of a photo.
 - A second, non-physics pack to prove the engine stays generic.

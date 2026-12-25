@@ -91,6 +91,10 @@ $("file").addEventListener("change", () => {
   $("preview").textContent = f ? `Attached: ${f.name}` : "";
 });
 
+// With something typed, the button sends a reply; empty, it asks for a hint.
+const label = () => { $("send").textContent = $("text").value.trim() ? "Send" : "Hint"; };
+$("text").addEventListener("input", label);
+
 $("text").addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); }
 });
@@ -106,7 +110,7 @@ $("form").addEventListener("submit", async (e) => {
   if (file) { fd.append("image", file); html += `<img src="${URL.createObjectURL(file)}" alt="your working">`; }
   html += text ? esc(text) : (file ? "" : "<i>Hint</i>");
   add("student", html);
-  $("text").value = ""; $("file").value = ""; $("preview").textContent = "";
+  $("text").value = ""; $("file").value = ""; $("preview").textContent = ""; label();
   $("send").disabled = true;
   const thinking = add("tutor", "<i>Looking at your work…</i>");
   try {
@@ -115,7 +119,8 @@ $("form").addEventListener("submit", async (e) => {
     thinking.remove();
     if (!res.ok) { add("tutor", esc(data.detail || "Something went wrong.")); return; }
     const a = data.action;
-    const meta = a.kind === "hint" ? `<div class="meta">Hint ${a.rung} of 4</div>` : "";
+    const meta = a.kind === "hint" ? `<div class="meta">Hint ${a.rung} of 4</div>`
+      : a.kind === "answer" && a.rung ? `<div class="meta">Hint ${a.rung} of 4. Press Hint for a stronger one.</div>` : "";
     add("tutor", esc(a.text) + meta + readingDetails(data));
   } catch (err) {
     thinking.remove();

@@ -25,6 +25,7 @@ class DrawnObject(BaseModel):
     kind: str = Field(description="One of the pack's object kinds, e.g. 'friction'. Use 'other' if none fit.")
     direction: str = Field(description="One of the pack's directions, e.g. 'up_slope'. Use 'unclear' if you cannot tell.")
     label: str = Field(description="The label exactly as the student wrote it, e.g. 'f_k'. Empty if unlabelled.")
+    sympy: str = Field(default="", description="The label in sympy syntax using ONLY the pack's symbol names, e.g. 'm*g*cos(theta)' for 'mg cos θ'. Empty if it is not maths.")
     confidence: float = Field(description="0 to 1: how sure you are about BOTH kind and direction.")
     note: str = Field(description="Anything odd about this object, or empty.")
 
@@ -48,7 +49,8 @@ class BoardReading(BaseModel):
 
 # ---------------------------------------------------------------- tutor action
 
-ActionKind = Literal["hint", "confirm", "complete", "unreadable"]
+# "answer" replies to something the student said, without moving up the ladder.
+ActionKind = Literal["hint", "answer", "confirm", "complete", "unreadable"]
 
 
 class TutorAction(BaseModel):
@@ -90,18 +92,47 @@ class Step(BaseModel):
     check: Check
     hints: list[str]  # rungs 1..4 when the step is missing
     wrong_hints: list[str] = []  # rungs 1..4 when the step is attempted but wrong
+    # Later steps that can't be right unless this one was done, perhaps in the
+    # student's head. If one of them is right, this step is not called missing.
+    implied_by: list[str] = []
+
+
+class Belief(BaseModel):
+    """A wrong idea a student may voice, and what to say about it."""
+
+    id: str
+    says: str  # what they believe, for the model
+    said_if: str  # regex: the message must actually say it
+    explain: list[str]  # said one at a time, in order; must not state the fix
 
 
 class Misconception(BaseModel):
     id: str
     step: str
-    when: Check
+    when: Check | list[Check]  # any one of these patterns reveals it
     hints: list[str]
+
+    beliefs: list[Belief] = []  # ideas that lead to this mistake
+    found_if: list[str] = []  # regexes: what a student says once they've found the fix
+    why: list[str] = []  # why the fix is right; only used after they've found it
+
+    def patterns(self) -> list[Check]:
+        return self.when if isinstance(self.when, list) else [self.when]
+
+
+class LabelRule(BaseModel):
+    """An arrow's label can state a quantity: a gravity arrow drawn down the
+    slope and labelled mg sinθ IS the student's component along the slope."""
+
+    object: str
+    direction: str | None = None
+    expression: str
 
 
 class Observe(BaseModel):
     objects: dict  # {what, kinds: {name: description}, directions: {name: description}}
     expressions: dict[str, str]
+    from_labels: list[LabelRule] = []
 
 
 class Pack(BaseModel):
